@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bulk image upscaler</title>
+<meta name="claude:search" content="A browser tool that enlarges JPEG, PNG and WebP images 2x, 3x or 4x, one at a time or in bulk from a ZIP archive, using plain resampling with no AI restoration or sharpening, and writes a chosen DPI such as 300 into each JPEG, with a print-size mode that works out pixels from inches. Drop files or a ZIP, pick a scale and quality, and get back a JPEG or a ZIP of JPEGs, or have them saved straight into a folder or downloaded automatically. Dark workbench look with a drop zone and a per-file progress list. Also called an image enlarger, batch resizer or photo resampler.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@300;400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f7fb,#0a2540);--panel:light-dark(#fff,#0f2f50);--ink:light-dark(#0a2540,#f2f7ff);--mute:light-dark(#4a5d75,#a9c1dc);--line:light-dark(#d5dfeb,#1f4870);--sky:light-dark(#0b6fb8,#8fd3ff);--pink:#ff5c8a}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Hanken Grotesk",system-ui,sans-serif;overflow-x:clip}
+main{max-width:1240px;margin:0 auto;padding:28px 18px 48px}
+h1{font-weight:300;font-size:clamp(32px,5vw,52px);line-height:1.05;margin:0 0 8px}
+.lede{color:var(--mute);margin:0 0 24px;max-width:66ch}
+.grid{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:20px}
+@media(max-width:820px){.grid{grid-template-columns:minmax(0,1fr)}}
+.drop{position:relative;border:2px dashed var(--sky);border-radius:18px;background:var(--panel);min-height:300px;display:grid;place-items:center;text-align:center;padding:28px;cursor:pointer;transition:background .15s}
+.drop.over{background:color-mix(in srgb,var(--sky) 14%,var(--panel))}
+.drop svg{width:min(260px,70%);height:auto;display:block;margin:0 auto 14px}
+.drop b{font-size:21px;font-weight:600;display:block}
+.drop span{color:var(--mute)}
+.drop input{position:absolute;inset:0;opacity:0;cursor:pointer}
+.side{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:20px;display:flex;flex-direction:column;gap:16px}
+label,legend{font-weight:600;font-size:14px;display:block;margin-bottom:6px}
+fieldset{border:0;padding:0;margin:0}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 60px;min-height:44px;border:1px solid var(--line);background:transparent;color:var(--ink);border-radius:10px;font-family:inherit;font-size:16px;font-weight:600;cursor:pointer}
+.seg button[aria-pressed=true]{background:var(--sky);color:light-dark(#fff,#0a2540);border-color:var(--sky)}
+select,input[type=number]{width:100%;min-height:44px;font-family:inherit;font-size:16px;font-weight:400;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:0 10px}
+input[type=range]{width:100%;accent-color:var(--sky)}
+.hint{font-size:13px;color:var(--mute);margin:4px 0 0}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--pink);outline-offset:2px}
+.go{min-height:52px;border:0;border-radius:12px;background:var(--pink);color:#fff;font-family:inherit;font-size:18px;font-weight:600;cursor:pointer}
+.go:disabled{opacity:.45;cursor:not-allowed}
+.ghost{min-height:44px;border:1px solid var(--line);border-radius:10px;background:transparent;color:var(--ink);font-family:inherit;font-size:15px;font-weight:600;cursor:pointer;padding:0 14px}
+.bar{height:8px;border-radius:8px;background:var(--line);overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--sky);transition:width .2s}
+#status{font-size:14px;color:var(--mute);min-height:1.5em;margin:0}
+.list{margin-top:22px;background:var(--panel);border:1px solid var(--line);border-radius:18px;overflow:hidden}
+.list header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.list h2{font-size:19px;font-weight:600;margin:0}
+.rows{max-height:420px;overflow:auto}
+.row{display:grid;grid-template-columns:52px minmax(0,1fr) auto;gap:12px;align-items:center;padding:10px 18px;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.row img{width:52px;height:52px;object-fit:cover;border-radius:8px;background:var(--line)}
+.row .n{font-weight:600;overflow-wrap:anywhere}
+.row .d{font-size:13px;color:var(--mute)}
+.tag{font-size:13px;font-weight:600;padding:3px 9px;border-radius:20px;background:var(--line);white-space:nowrap}
+.tag.ok{background:var(--sky);color:light-dark(#fff,#0a2540)}
+.tag.err{background:var(--pink);color:#fff}
+.empty{padding:22px 18px;color:var(--mute);margin:0}
+.dl{min-height:52px;margin-top:-6px;border:0;border-radius:12px;background:var(--sky);color:light-dark(#fff,#0a2540);font-family:inherit;font-size:18px;font-weight:600;cursor:pointer;padding:0 14px;overflow-wrap:anywhere}
+.dl:disabled{background:var(--line);color:var(--mute);cursor:not-allowed}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<h1>Bulk image upscaler</h1>
+<p class="lede">Enlarge one photo or a whole ZIP of them. Pure resampling: no AI restoration, no face fixing, no sharpening, so the picture stays exactly as it was, just bigger. Everything runs in your browser; nothing is uploaded.</p>
+
+<div class="grid">
+  <div class="drop" id="drop">
+    <div>
+      <svg viewBox="0 0 260 150" aria-hidden="true">
+        <rect x="8" y="58" width="70" height="56" rx="6" fill="none" stroke="currentColor" stroke-width="3" opacity=".55"/>
+        <path d="M14 106l20-22 14 14 10-9 16 17" fill="none" stroke="currentColor" stroke-width="3" opacity=".55"/>
+        <path d="M92 86h46m-12-12 12 12-12 12" fill="none" stroke="#ff5c8a" stroke-width="4" stroke-linecap="round"/>
+        <rect x="150" y="10" width="102" height="130" rx="8" fill="none" stroke="currentColor" stroke-width="3"/>
+        <path d="M160 128l34-40 24 26 16-15 18 29" fill="none" stroke="currentColor" stroke-width="3"/>
+        <circle cx="226" cy="40" r="10" fill="none" stroke="currentColor" stroke-width="3"/>
+      </svg>
+      <b>Drop images or a ZIP here</b>
+      <span>or tap to choose · JPG, PNG, WebP, ZIP</span>
+    </div>
+    <input id="file" type="file" multiple accept=".jpg,.jpeg,.png,.webp,.bmp,.zip,image/*,application/zip" aria-label="Choose images or ZIP files">
+  </div>
+
+  <div class="side">
+    <fieldset>
+      <legend>Scale</legend>
+      <div class="seg" id="scale">
+        <button type="button" data-v="2" aria-pressed="true">2×</button>
+        <button type="button" data-v="3" aria-pressed="false">3×</button>
+        <button type="button" data-v="4" aria-pressed="false">4×</button>
+        <button type="button" data-v="c" aria-pressed="false">Width</button>
+        <button type="button" data-v="p" aria-pressed="false">Print</button>
+      </div>
+      <div id="customBox" hidden style="margin-top:8px">
+        <label for="width">Target width (px), height keeps ratio</label>
+        <input id="width" type="number" min="16" max="16000" value="4000">
+      </div>
+      <div id="printBox" hidden style="margin-top:8px">
+        <label for="inches">Print long side (inches) at the DPI below</label>
+        <input id="inches" type="number" min="1" max="60" step="0.5" value="16">
+        <p class="hint" id="printHint"></p>
+      </div>
+    </fieldset>
+    <div>
+      <label for="dpi">DPI written into each JPEG</label>
+      <select id="dpi">
+        <option value="72">72 DPI, screen</option>
+        <option value="150">150 DPI</option>
+        <option value="300" selected>300 DPI, print standard</option>
+        <option value="600">600 DPI</option>
+      </select>
+      <p class="hint">DPI is a print tag: it sets the print size, not the pixel count. Use Print mode to get enough pixels for that size.</p>
+    </div>
+    <div>
+      <label for="method">Resampling</label>
+      <select id="method">
+        <option value="lanczos3">Lanczos3, best for photos</option>
+        <option value="bicubic">Bicubic (browser), fastest</option>
+        <option value="nearest">Nearest neighbour, pixel art</option>
+      </select>
+      <p class="hint">No unsharp mask or denoise is applied.</p>
+    </div>
+    <div>
+      <label for="q">JPEG quality: <span id="qv">92</span></label>
+      <input id="q" type="range" min="60" max="100" value="92">
+    </div>
+    <div>
+      <label for="saveMode">Save results</label>
+      <select id="saveMode">
+        <option value="folder" id="optFolder">Straight into a folder, as each image finishes</option>
+        <option value="zip">One ZIP, downloads by itself when done</option>
+        <option value="files">Separate JPEGs, each downloads by itself</option>
+        <option value="manual">Wait for me to press Download</option>
+      </select>
+      <p class="hint" id="saveModeHint"></p>
+    </div>
+    <button class="go" id="go" disabled>Upscale</button>
+    <button class="dl" id="save" disabled>Download</button>
+    <div class="bar"><i id="prog"></i></div>
+    <p id="status" role="status">Add some images to begin.</p>
+    <p class="hint" id="saveHint" style="margin:0"></p>
+  </div>
+</div>
+
+<section class="list">
+  <header>
+    <h2 id="count">Queue</h2>
+    <button class="ghost" id="clear" type="button">Clear all</button>
+  </header>
+  <div class="rows" id="rows"><p class="empty">No files yet. Single images come back as a JPEG; two or more come back as one ZIP, keeping the folder layout of any ZIP you added.</p></div>
+</section>
+</main>
+
+<script src="lib/jszip.min.js"></script>
+<script src="lib/pica.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const IMG = /\.(jpe?g|png|webp|bmp|gif)$/i;
+const IOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const MOBILE = IOS || /Android/i.test(navigator.userAgent);
+const MAX_SIDE = MOBILE ? 8192 : 16384, MAX_PX = IOS ? 16.7e6 : MOBILE ? 40e6 : 100e6;
+let items = [], scale = '2', output = null, busy = false, picaInst = null;
+
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = b => b > 1048576 ? (b/1048576).toFixed(1)+' MB' : Math.max(1, Math.round(b/1024))+' KB';
+const jpgName = p => p.replace(/\.[^./]+$/, '') + '.jpg';
+
+function render() {
+  $('count').textContent = items.length ? `Queue · ${items.length} image${items.length>1?'s':''}` : 'Queue';
+  $('go').disabled = busy || !items.length;
+  if (!items.length) { $('rows').innerHTML = '<p class="empty">No files yet. Single images come back as a JPEG; two or more come back as one ZIP, keeping the folder layout of any ZIP you added.</p>'; return; }
+  $('rows').innerHTML = items.map((it, i) => `<div class="row"><img src="${it.thumb}" alt=""><div><div class="n">${esc(it.path)}</div><div class="d">${it.w ? it.w+'×'+it.h : ''}${it.out ? ' → '+it.out : ''} · ${fmt(it.blob.size)}</div></div><span class="tag ${it.state==='done'?'ok':it.state==='error'?'err':''}">${esc(it.label)}</span></div>`).join('');
+}
+
+async function addFiles(list) {
+  if (busy) return;
+  output = null; setDl(false);
+  $('status').textContent = 'Reading files…';
+  for (const f of list) {
+    if (/\.zip$/i.test(f.name) || f.type.includes('zip')) {
+      try {
+        if (!window.JSZip) { $('status').textContent = 'The ZIP library did not load. Check your internet connection and reload.'; continue; }
+        const zip = await JSZip.loadAsync(f);
+        const base = list.length > 1 ? f.name.replace(/\.zip$/i, '') + '/' : '';
+        const entries = Object.values(zip.files).filter(e => !e.dir && IMG.test(e.name) && !/(^|\/)(__MACOSX|\.)/.test(e.name));
+        for (const e of entries) {
+          const blob = await e.async('blob');
+          items.push(mk(base + e.name, blob));
+        }
+        if (!entries.length) $('status').textContent = `${f.name} has no images inside.`;
+      } catch { $('status').textContent = `Could not open ${f.name}.`; }
+    } else if (IMG.test(f.name) || f.type.startsWith('image/')) {
+      items.push(mk(f.name, f));
+    }
+  }
+  render();
+  if (items.length) $('status').textContent = 'Ready. Pick a scale and press Upscale.';
+  items.forEach(probe);
+}
+
+function mk(path, blob) {
+  return { path, blob, thumb: URL.createObjectURL(blob), state: 'wait', label: 'Waiting', w: 0, h: 0, out: '' };
+}
+
+async function probe(it) {
+  if (it.w) return;
+  try { const b = await createImageBitmap(it.blob); it.w = b.width; it.h = b.height; b.close(); render(); }
+  catch { it.state = 'error'; it.label = 'Unreadable'; render(); }
+}
+
+function target(w, h) {
+  let s = scale === 'c' ? Math.max(1, +$('width').value || w) / w
+        : scale === 'p' ? Math.max(1, (+$('inches').value || 1) * +$('dpi').value) / Math.max(w, h)
+        : +scale;
+  let tw = Math.round(w * s), th = Math.round(h * s);
+  const lim = Math.min(1, MAX_SIDE / Math.max(tw, th), Math.sqrt(MAX_PX / (tw * th)));
+  return [Math.max(1, Math.floor(tw * lim)), Math.max(1, Math.floor(th * lim)), lim < 1];
+}
+
+function toBlob(cv, q) { return new Promise((ok, no) => cv.toBlob(b => b ? ok(b) : no(new Error('encode')), 'image/jpeg', q)); }
+
+// Write DPI into the JPEG's JFIF header (insert one if the encoder left it out)
+async function setDpi(blob, dpi) {
+  const u = new Uint8Array(await blob.arrayBuffer());
+  const hi = dpi >> 8, lo = dpi & 255;
+  if (u[2] === 0xFF && u[3] === 0xE0 && String.fromCharCode(u[6], u[7], u[8], u[9]) === 'JFIF') {
+    u[13] = 1; u[14] = hi; u[15] = lo; u[16] = hi; u[17] = lo;
+    return new Blob([u], { type: 'image/jpeg' });
+  }
+  const app0 = new Uint8Array([0xFF,0xE0,0,16,0x4A,0x46,0x49,0x46,0,1,1,1,hi,lo,hi,lo,0,0]);
+  return new Blob([u.subarray(0, 2), app0, u.subarray(2)], { type: 'image/jpeg' });
+}
+
+async function decode(blob) {
+  try { return await createImageBitmap(blob); }
+  catch {
+    const url = URL.createObjectURL(blob), img = new Image();
+    try { img.src = url; await img.decode(); return { width: img.naturalWidth, height: img.naturalHeight, img, close() {} }; }
+    catch { throw new Error('cannot read this image'); }
+    finally { setTimeout(() => URL.revokeObjectURL(url), 1000); }
+  }
+}
+
+async function upscaleOne(it, method, q) {
+  const bmp = await decode(it.blob);
+  const pic = bmp.img || bmp;
+  const [tw, th, capped] = target(bmp.width, bmp.height);
+  const dst = document.createElement('canvas'); dst.width = tw; dst.height = th;
+  const ctx = dst.getContext('2d');
+  ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, tw, th); // JPEG has no alpha: flatten on white
+  if (!ctx || dst.width !== tw) throw new Error('image too large for this browser');
+  let drawn = false;
+  if (method === 'lanczos3' && window.pica) {
+    try {
+      picaInst ||= window.pica({ features: ['js', 'ww'] });
+      const src = document.createElement('canvas'); src.width = bmp.width; src.height = bmp.height;
+      src.getContext('2d').drawImage(pic, 0, 0);
+      const tmp = document.createElement('canvas'); tmp.width = tw; tmp.height = th;
+      await picaInst.resize(src, tmp, { filter: 'lanczos3', unsharpAmount: 0 });
+      ctx.drawImage(tmp, 0, 0);
+      src.width = tmp.width = 0;
+      drawn = true;
+    } catch (e) { console.warn('Lanczos failed, using browser resampling', e); picaInst = null; }
+  }
+  if (!drawn) {
+    ctx.imageSmoothingEnabled = method !== 'nearest';
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(pic, 0, 0, tw, th);
+  }
+  bmp.close();
+  const dpi = +$('dpi').value;
+  const out = await setDpi(await toBlob(dst, q), dpi);
+  dst.width = 0;
+  it.out = `${tw}×${th} px · ${(tw/dpi).toFixed(1)}×${(th/dpi).toFixed(1)} in @ ${dpi} DPI${capped ? ' (size limit)' : ''}`;
+  return out;
+}
+
+async function run() {
+  if (busy || !items.length) return;
+  const mode = $('saveMode').value;
+  let dir = null;
+  if (mode === 'folder') {
+    try { dir = await window.showDirectoryPicker({ id: 'upscaler', mode: 'readwrite' }); }
+    catch (e) { $('status').textContent = e && e.name === 'AbortError' ? 'No folder chosen, nothing started.' : 'This browser cannot save into a folder. Pick another save option.'; return; }
+  }
+  busy = true; output = null; setDl(false); render();
+  const method = $('method').value, q = +$('q').value / 100;
+  const done = [];
+  let written = 0, writeErr = '';
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    $('status').textContent = `Upscaling ${i + 1} of ${items.length}: ${it.path}`;
+    it.state = 'work'; it.label = 'Working'; render();
+    try {
+      const b = await upscaleOne(it, method, q);
+      done.push({ name: jpgName(it.path), blob: b });
+      it.state = 'done'; it.label = fmt(b.size);
+      if (dir) {
+        try { await writeTo(dir, jpgName(it.path), b); written++; it.label = 'Saved'; }
+        catch (e) { writeErr = (e && e.message) || 'write failed'; it.label = 'Not saved'; }
+      } else if (mode === 'files') {
+        const res = await saveFile(jpgName(it.path).split('/').pop(), b);
+        it.label = res === 'ok' ? 'Downloaded' : 'Not saved';
+      }
+    } catch (e) {
+      it.state = 'error'; it.label = 'Failed';
+      it.out = /encode/.test(e && e.message) ? 'too large for this browser, try a smaller scale' : (e && e.message) || 'unknown error';
+      console.error(it.path, e);
+    }
+    await new Promise(res => setTimeout(res, 0));
+    $('prog').style.width = ((i + 1) / items.length * 100) + '%';
+    render();
+  }
+  if (done.length === 1) {
+    output = { filename: done[0].name.split('/').pop(), data: done[0].blob };
+  } else if (done.length > 1 && !window.JSZip) {
+    $('status').textContent = 'The ZIP library did not load, so the results cannot be packed. Reload and try again.';
+  } else if (done.length > 1) {
+    $('status').textContent = 'Packing ZIP…';
+    const zip = new JSZip(), seen = new Set();
+    for (const d of done) {
+      let n = d.name, k = 1;
+      while (seen.has(n)) n = d.name.replace(/\.jpg$/, `-${k++}.jpg`);
+      seen.add(n); zip.file(n, d.blob);
+    }
+    const blob = await zip.generateAsync({ type: 'blob', compression: 'STORE' }, m => { $('prog').style.width = m.percent + '%'; });
+    const tag = (scale === 'c' ? $('width').value + 'w' : scale === 'p' ? $('inches').value + 'in' : scale + 'x') + '-' + $('dpi').value + 'dpi';
+    output = { filename: `upscaled-${tag}.zip`, data: blob };
+  }
+  busy = false; $('prog').style.width = '100%'; render();
+  const failed = items.length - done.length;
+  if (output) {
+    $('status').textContent = `Done: ${done.length} image${done.length>1?'s':''}${failed ? `, ${failed} failed` : ''}.`;
+    $('save').textContent = `Download ${output.filename} (${fmt(output.data.size)})`;
+    $('saveHint').textContent = '';
+    setDl(true);
+    if (dir) {
+      $('saveHint').textContent = writeErr
+        ? `Saved ${written} of ${done.length} into “${dir.name}”. Problem: ${writeErr}`
+        : `All ${written} saved into the folder “${dir.name}”. The button above is only a backup.`;
+    } else if (mode === 'zip' || (mode === 'files' && done.length === 1)) {
+      save();
+    } else if (mode === 'files') {
+      $('saveHint').textContent = 'Each image was sent to your Downloads. If some are missing, allow multiple downloads when the browser asks, or use the ZIP button.';
+    }
+  } else $('status').textContent = 'Nothing could be upscaled.';
+}
+
+// Inside Claude the page saves through claude.use('downloads'); elsewhere a normal link download works.
+const framed = (() => { try { return window.self !== window.top; } catch { return true; } })();
+let dlPromise = null;
+function getDl() {
+  return dlPromise ||= (async () => {
+    for (let i = 0; i < 50 && !(window.claude && window.claude.use); i++) await new Promise(res => setTimeout(res, 100));
+    if (!(window.claude && window.claude.use)) return null;
+    try { return await window.claude.use('downloads'); } catch { return null; }
+  })();
+}
+if (framed) getDl();
+
+// Returns 'ok', 'declined', 'blocked' or an error message
+async function saveFile(filename, data) {
+  const dl = framed ? await getDl() : null;
+  if (framed && !dl) return 'blocked';
+  if (dl) {
+    for (let tries = 0; tries < 20; tries++) {
+      try { await dl.save({ filename, data }); return 'ok'; }
+      catch (e) {
+        if (e && e.code === 'rate_limited') { await new Promise(res => setTimeout(res, 1500)); continue; }
+        return e && e.code === 'declined' ? 'declined' : (e && e.message) || 'unknown';
+      }
+    }
+    return 'busy';
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(data); a.download = filename;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  await new Promise(res => setTimeout(res, 350)); // browsers drop downloads fired too close together
+  return 'ok';
+}
+
+async function writeTo(dir, path, blob) {
+  const parts = path.split('/').filter(x => x && x !== '.' && x !== '..');
+  const name = parts.pop();
+  let d = dir;
+  for (const p of parts) d = await d.getDirectoryHandle(p, { create: true });
+  const fh = await d.getFileHandle(name, { create: true });
+  const w = await fh.createWritable();
+  await w.write(blob); await w.close();
+}
+
+function setDl(on) {
+  $('save').disabled = !on;
+  if (!on) { $('save').textContent = busy ? 'Download (wait for upscaling to finish)' : 'Download'; $('saveHint').textContent = ''; }
+}
+
+async function save() {
+  if (!output) return;
+  $('saveHint').textContent = 'Preparing download…';
+  const res = await saveFile(output.filename, output.data);
+  $('saveHint').textContent = res === 'ok' ? (framed ? 'Saved.' : 'Download started.')
+    : res === 'declined' ? 'Download cancelled.'
+    : res === 'blocked' ? 'Saving is blocked in this view. Open the page in its own tab, or use the offline ZIP version.'
+    : 'Download not available here: ' + res;
+}
+
+$('scale').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  scale = b.dataset.v;
+  for (const x of $('scale').children) x.setAttribute('aria-pressed', x === b);
+  $('customBox').hidden = scale !== 'c';
+  $('printBox').hidden = scale !== 'p';
+  printHint();
+});
+function printHint() {
+  const px = Math.round((+$('inches').value || 0) * +$('dpi').value);
+  $('printHint').textContent = `Long side becomes ${px.toLocaleString()} px.`;
+}
+$('inches').addEventListener('input', printHint);
+$('dpi').addEventListener('change', printHint);
+$('q').addEventListener('input', () => $('qv').textContent = $('q').value);
+$('file').addEventListener('change', e => { addFiles([...e.target.files]); e.target.value = ''; });
+const drop = $('drop');
+['dragenter','dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave','drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => addFiles([...e.dataTransfer.files]));
+$('go').addEventListener('click', run);
+{
+  const canFolder = !!window.showDirectoryPicker && !framed;
+  if (!canFolder) $('optFolder').remove();
+  let saved = null;
+  try { saved = localStorage.getItem('upscaler.saveMode'); } catch {}
+  if (saved && [...$('saveMode').options].some(o => o.value === saved)) $('saveMode').value = saved;
+  else $('saveMode').value = canFolder ? 'folder' : 'zip';
+  const hints = {
+    folder: 'You pick a folder when you press Upscale; every JPEG is written there straight away, keeping subfolders.',
+    zip: 'When the last image is done, the ZIP downloads by itself.',
+    files: framed ? 'Each image asks you to confirm its save here. For big batches, ZIP is quicker.' : 'Your browser may ask once to allow multiple downloads: choose Allow.',
+    manual: 'Nothing saves until you press Download.'
+  };
+  const showHint = () => { $('saveModeHint').textContent = hints[$('saveMode').value]; try { localStorage.setItem('upscaler.saveMode', $('saveMode').value); } catch {} };
+  $('saveMode').addEventListener('change', showHint); showHint();
+}
+$('save').addEventListener('click', save);
+$('clear').addEventListener('click', () => {
+  if (busy) return;
+  items.forEach(i => URL.revokeObjectURL(i.thumb));
+  items = []; output = null; $('prog').style.width = '0';
+  setDl(false); $('status').textContent = 'Add some images to begin.'; render();
+});
+}
+</script>
+</body>
+</html>
